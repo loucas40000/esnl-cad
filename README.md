@@ -1,7 +1,5 @@
 # ESNL-CAD
-ESNL-CAD (Container Administration & Deployment) est une application web qui aide à écrire, comprendre et vérifier des commandes et des fichiers Docker.
-
-Application web pédagogique qui aide à écrire, comprendre et vérifier des commandes et des fichiers Docker. Elle ne lance rien sur la machine de l'utilisateur : elle produit un texte (une commande, un diagnostic) que l'on copie ensuite pour l'utiliser avec Docker sur son poste.
+ESNL-CAD (Container Administration & Deployment) est une application web pédagogique qui aide à écrire, comprendre et vérifier des commandes et des fichiers Docker. Elle ne lance rien sur la machine de l'utilisateur : elle produit un texte (une commande, un diagnostic) que l'on copie ensuite pour l'utiliser avec Docker sur son poste.
 
 L'application contient trois outils.
 
@@ -237,7 +235,7 @@ Il faut ensuite ajouter le lien vers la nouvelle page dans le menu de chaque fic
 # Pipeline CI/CD
 ---
 
-Le pipeline est décrit dans `.github/workflows/ci-cd.yml` et s'exécute avec GitHub Actions.
+Le pipeline tourne sur GitHub Actions. Il est décrit dans `.github/workflows/ci-cd.yml`.
 
 ## Déclenchement
 
@@ -254,11 +252,11 @@ Le pipeline est décrit dans `.github/workflows/ci-cd.yml` et s'exécute avec Gi
 | Image | construction de l'image multistage, analyse des vulnérabilités avec Trivy (rapport non bloquant sur les niveaux CRITICAL et HIGH), publication sur GitHub Container Registry | après la réussite d'Intégration ; publication sur push uniquement |
 | Déploiement | exécution de `deploy.sh` : téléchargement de l'image, lancement du conteneur, attente de l'état `healthy`, vérification de la page d'accueil | après la réussite d'Image, sur push uniquement |
 
-Chaque job ne démarre que si le précédent a réussi : une erreur de lint, un test en échec ou une image qui ne se construit pas empêchent la publication et le déploiement.
+Un job ne démarre que si le précédent a réussi. Une erreur de lint, un test en échec ou une image qui ne se construit pas bloquent donc la publication et le déploiement.
 
 ## Image publiée
 
-L'image est publiée sous le nom `ghcr.io/loucas40000/esnl-cad`, avec l'étiquette `sha-` suivie des 7 premiers caractères du commit qui l'a produite. Les versions publiées sont visibles dans la rubrique « Packages » du dépôt.
+L'image s'appelle `ghcr.io/loucas40000/esnl-cad`. Son étiquette est `sha-` suivi des 7 premiers caractères du commit qui l'a produite. On trouve toutes les versions publiées dans la rubrique « Packages » du dépôt.
 
 ## Secrets nécessaires
 
@@ -266,7 +264,7 @@ L'image est publiée sous le nom `ghcr.io/loucas40000/esnl-cad`, avec l'étiquet
 |---|---|---|
 | `GHCR_TOKEN` | jeton personnel GitHub (classic) avec la seule portée `read:packages` | `deploy.sh`, pour télécharger l'image |
 
-Le job Image publie avec le jeton automatique `GITHUB_TOKEN`, qui ne demande aucune configuration.
+Pour publier, le job Image utilise `GITHUB_TOKEN`, le jeton que GitHub crée tout seul à chaque exécution. Il n'y a rien à configurer pour lui.
 
 ## Déployer à la main
 
@@ -279,7 +277,7 @@ export GHCR_TOKEN
 bash deploy.sh ghcr.io/loucas40000/esnl-cad sha-d56b3a6
 ```
 
-Le script s'arrête avec un code d'erreur si le conteneur n'atteint pas l'état `healthy` ou si la page d'accueil ne répond pas.
+Si le conteneur n'arrive pas à l'état `healthy`, ou si la page d'accueil ne répond pas, le script s'arrête avec un code d'erreur.
 
 ## Erreurs testées
 
