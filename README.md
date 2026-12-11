@@ -84,7 +84,7 @@ La séparation entre `js/outils/` et `js/pages/` est volontaire. Les fichiers de
 cp .env.example .env
 ```
 
-Le fichier `.env` contient les valeurs propres à la machine. Il n'est jamais envoyé sur GitHub (il figure dans `.gitignore`) ni copié dans l'image (il figure dans `.dockerignore`). Compose le lit automatiquement :
+Le fichier `.env` contient les valeurs de la machine. Il est listé dans `.gitignore` et dans `.dockerignore` : il ne part donc ni sur GitHub ni dans l'image. Compose le lit tout seul au lancement :
 
 | Variable | Valeur par défaut | Rôle |
 |---|---|---|
@@ -92,7 +92,7 @@ Le fichier `.env` contient les valeurs propres à la machine. Il n'est jamais en
 | `ESNL_CAD_IMAGE` | `esnl-cad` | nom de l'image Docker |
 | `ESNL_CAD_TAG` | `local` | étiquette (version) de l'image |
 
-Sans fichier `.env`, `compose.yaml` utilise ces valeurs par défaut. Une variable définie dans le terminal l'emporte sur le fichier `.env` (par exemple `ESNL_CAD_PORT=8082 docker compose up -d`). La commande `docker compose config` affiche la configuration une fois les variables remplacées.
+Sans fichier `.env`, `compose.yaml` prend ces valeurs par défaut. Si la même variable est définie dans le terminal, c'est elle qui compte, par exemple `ESNL_CAD_PORT=8082 docker compose up -d`. Pour voir la configuration avec les variables remplacées, on lance `docker compose config`.
 
 ▶️ Construire l'image et démarrer le conteneur :
 
@@ -152,7 +152,7 @@ Le résumé final contient notamment les lignes suivantes. Les tests ont réussi
 ℹ fail 0
 ```
 
-Les tests sont aussi exécutés à chaque construction de l'image, dans l'étape `tests` du `Dockerfile` : une image ne peut pas être produite si un test échoue. Avec `docker compose build --progress=plain`, le journal affiche la sortie des tests ; on vérifie toujours la ligne `tests 35`, et pas seulement la réussite de la construction (un pipeline peut rester vert alors qu'aucun test n'a été exécuté).
+Les tests tournent aussi à chaque construction de l'image, dans l'étape `tests` du `Dockerfile`. Si un test échoue, aucune image n'est produite. `docker compose build --progress=plain` affiche la sortie des tests dans le journal. Il faut y lire la ligne `tests 35` : une construction peut réussir avec `tests 0`, quand aucun test n'a été copié dans l'image.
 
 Le fichier `tests/dockerfile.test.js` contient un test particulier : il applique le vérificateur au `Dockerfile` du projet lui-même. Si une modification du `Dockerfile` introduit une mauvaise pratique, ce test échoue.
 
@@ -160,16 +160,16 @@ Le fichier `tests/dockerfile.test.js` contient un test particulier : il applique
 # Image de production
 ---
 
-Le `Dockerfile` est multistage : il contient deux étapes, et seule la dernière forme l'image finale.
+Le `Dockerfile` a deux étapes (multistage). Seule la dernière devient l'image finale.
 
 | Étape | Image de départ | Ce qu'elle fait | Va en production |
 |---|---|---|---|
 | `tests` | `node:24-alpine` | installe les dépendances (`npm ci`), copie le projet et exécute les tests (`npm test`) | non |
 | finale | `nginxinc/nginx-unprivileged:1.30-alpine` | reçoit le dossier `src/` depuis l'étape `tests` (`COPY --from=tests`) et le sert avec Nginx | oui |
 
-L'instruction `COPY --from=tests` relie les deux étapes : sans elle, Docker n'exécuterait pas l'étape `tests`. L'image finale ne contient ni Node.js, ni `node_modules`, ni les tests : elle est environ trois fois plus légère que l'étape `tests` (90 Mo contre 274 Mo sur le disque), et chaque logiciel absent est une faille possible en moins.
+`COPY --from=tests` relie les deux étapes. Sans cette instruction, Docker ne lancerait pas l'étape `tests` du tout. L'image finale n'a ni Node.js, ni `node_modules`, ni les tests. Sur notre machine, elle occupe 90,3 Mo sur le disque, contre 274 Mo pour l'étape `tests`. Moins de logiciels dans l'image, c'est aussi moins de failles possibles.
 
-Les points à retenir de l'image finale :
+L'image finale en résumé :
 
 | Élément | Valeur | Raison |
 |---|---|---|
@@ -181,15 +181,17 @@ Les points à retenir de l'image finale :
 
 ## Pourquoi `USER 101`
 
-Sans instruction `USER`, les programmes d'un conteneur s'exécutent en root (identifiant 0), qui est aussi l'identifiant 0 de la machine hôte, seulement limité par l'isolement de Docker. Avec `USER 101`, le serveur tourne avec l'utilisateur `nginx`, sans privilèges. On l'a vérifié :
+Sans instruction `USER`, un conteneur tourne en général en root (identifiant 0). Par défaut, Docker ne sépare pas les identifiants : le root du conteneur est le root de la machine, seulement freiné par l'isolement de Docker. Avec `USER 101`, Nginx tourne avec l'utilisateur `nginx`, qui n'a pas de privilèges.
 
-- `docker exec esnl-cad id` affiche `uid=101(nginx)`, et `docker exec esnl-cad ps -o user,pid,comm` montre que tous les processus, y compris le processus principal (numéro 1), appartiennent à `nginx` ;
-- un attaquant qui prendrait la main sur le serveur ne pourrait pas modifier le site : `docker exec esnl-cad touch /usr/share/nginx/html/pirate.html` répond `Permission denied`, car les fichiers appartiennent à root et ne sont que lisibles par l'utilisateur 101 ;
-- la même tentative dans un conteneur lancé en root (`docker run --rm --user 0 ...`) réussit : c'est exactement ce que `USER 101` empêche.
+Ce que nous avons observé :
+
+- `docker exec esnl-cad id` affiche `uid=101(nginx)`. Avec `docker exec esnl-cad ps -o user,pid,comm`, tous les processus appartiennent à `nginx`, y compris le processus numéro 1.
+- `docker exec esnl-cad touch /usr/share/nginx/html/pirate.html` répond `Permission denied`. Les fichiers du site appartiennent à root et l'utilisateur 101 peut seulement les lire. Quelqu'un qui prendrait la main sur le serveur web ne pourrait donc pas changer le site.
+- La même commande dans un conteneur lancé en root (`docker run --rm --user 0 ...`) crée le fichier sans erreur.
 
 ## Pourquoi `.dockerignore`
 
-Le fichier `.dockerignore` exclut des fichiers du contexte de construction : un fichier exclu ne peut pas arriver dans l'image, même si une instruction `COPY` le désigne par erreur. Il est indispensable ici, car l'étape `tests` copie tout le projet (`COPY . .`). Il exclut :
+Le fichier `.dockerignore` retire des fichiers de ce que Docker reçoit pour construire l'image. Un fichier retiré ne peut pas finir dans l'image, même si un `COPY` le vise par erreur. Ici, l'étape `tests` copie tout le projet avec `COPY . .`, donc ce filtre compte vraiment. Il retire :
 
 | Entrée | Raison |
 |---|---|
@@ -198,7 +200,7 @@ Le fichier `.dockerignore` exclut des fichiers du contexte de construction : un 
 | `*.md` | la documentation, inutile dans l'image |
 | `.env` | la configuration de la machine, qui peut contenir des valeurs sensibles |
 
-Il n'exclut pas le dossier `tests` : sinon l'étape `tests` n'aurait rien à exécuter, et `npm test` réussirait avec `tests 0`. Sans `.dockerignore`, Docker reçoit environ 12,75 Mo ; avec lui, environ 140 ko.
+Le dossier `tests` n'est pas retiré. Quand il l'était, `npm test` réussissait avec `tests 0`, car il n'y avait aucun test à lancer. Mesuré sur notre machine, cache vidé : Docker reçoit 12,69 Mo sans `.dockerignore`, et 145,57 ko avec.
 
 ## Construire et lancer l'image
 
@@ -208,7 +210,7 @@ Il n'exclut pas le dossier `tests` : sinon l'étape `tests` n'aurait rien à ex�
 docker build -t esnl-cad:1.0.0 .
 ```
 
-Cette commande exécute aussi les tests (étape `tests`) : si l'un d'eux échoue, la construction s'arrête avec le message `failed to solve: process "/bin/sh -c npm test" did not complete successfully: exit code: 1` et aucune image n'est produite.
+Cette commande lance aussi les tests (étape `tests`). Si l'un d'eux échoue, la construction s'arrête sur `failed to solve: process "/bin/sh -c npm test" did not complete successfully: exit code: 1`, et aucune image n'est produite.
 
 ▶️ Lancer l'image sans Docker Compose :
 
@@ -279,9 +281,9 @@ bash deploy.sh ghcr.io/loucas40000/esnl-cad sha-d56b3a6
 
 Le script s'arrête avec un code d'erreur si le conteneur n'atteint pas l'état `healthy` ou si la page d'accueil ne répond pas.
 
-## Points de contrôle vérifiés
+## Erreurs testées
 
-Le pipeline arrête réellement ce qui ne doit pas être déployé. Chaque cas a été provoqué puis corrigé sur `main` (voir l'onglet « Actions ») :
+Nous avons provoqué trois erreurs sur `main`, puis corrigé chacune. Les exécutions sont visibles dans l'onglet « Actions » :
 
 | Erreur provoquée | Job qui échoue | Étape | Image publiée | Déploiement |
 |---|---|---|---|---|
@@ -289,4 +291,4 @@ Le pipeline arrête réellement ce qui ne doit pas être déployé. Chaque cas a
 | Vulnérabilité critique (analyse rendue bloquante) | Image | Analyser les vulnérabilités | non | ignoré |
 | Contrôle de santé faux (port 8081) | Déploiement | Déployer | oui | en échec |
 
-L'analyse de Trivy reste informative (`exit-code: 0`) : les vulnérabilités signalées viennent de l'image de départ Nginx, que l'équipe ne peut pas corriger elle-même. Le rapport est affiché dans le résumé de chaque exécution.
+L'analyse de Trivy reste informative (`exit-code: 0`). Les failles qu'elle trouve sont dans l'image de départ Nginx, que nous ne pouvons pas corriger nous-mêmes. Le rapport s'affiche dans le résumé de chaque exécution.
